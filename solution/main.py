@@ -44,8 +44,8 @@ async def create_client(new_clients_request: list[ClientSchema]):
                     gender=gender,
                 )
 
-                statment: Select = select(Client).where(Client.uuid == client_uuid)
-                old_client: Client | None = session.scalars(statment).one_or_none()
+                statement: Select = select(Client).where(Client.uuid == client_uuid)
+                old_client: Client | None = session.scalars(statement).one_or_none()
 
                 if old_client is None:
                     session.add(new_client)
@@ -118,11 +118,11 @@ async def create_advertiser(new_advertisers_request: list[AdvertiserSchema]):
 
                 new_advertiser: Advertiser = Advertiser(uuid=advertiser_uuid, name=name)
 
-                statment: Select = select(Advertiser).where(
+                statement: Select = select(Advertiser).where(
                     Advertiser.uuid == advertiser_uuid
                 )
                 old_advertiser: Advertiser | None = session.scalars(
-                    statment
+                    statement
                 ).one_or_none()
 
                 if old_advertiser is None:
@@ -133,10 +133,11 @@ async def create_advertiser(new_advertisers_request: list[AdvertiserSchema]):
         except Exception as e:
             print(e)
             session.rollback()
-            #  raise WrongData
+            # raise WrongData
     return JSONResponse(
-        content=[advertiser.model_dump() for advertiser in new_advertisers_request], status_code=201
-    ) # Create OK obj
+        content=[advertiser.model_dump() for advertiser in new_advertisers_request],
+        status_code=201
+    )  # Create OK obj
 
 
 if __name__ == "__main__":

@@ -1,3 +1,12 @@
-FROM alpine:latest
+FROM python:3.12-alpine3.21
 
-CMD sh -c 'while true; do echo "PROOOOOOOOOOOD"; sleep 1; done'
+WORKDIR /usr/src/app
+
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY . .
+
+EXPOSE 8080/tcp
+
+CMD [ "python", "./main.py" ]

@@ -1,0 +1,30 @@
+from .Target import Target
+from typing import Annotated
+from pydantic import BaseModel, UUID4
+from fastapi import Body
+
+
+class Campaign(BaseModel):
+    campaign_id: UUID4
+    advertiser_id: UUID4
+    impressions_limit: Annotated[int, Body()]  # Set ge and le
+    clicks_limit: Annotated[int, Body()]  # Set ge and le
+    cost_per_impression: Annotated[float, Body()]  # Set ge and le
+    cost_per_click: Annotated[float, Body()]  # Set ge and le
+    ad_title: Annotated[str, Body()]  # Set limit
+    ad_text: Annotated[str, Body()]  # Set limit
+    start_date: Annotated[int, Body()]  # int32
+    end_date: Annotated[int, Body()]  # int32
+    targeting: Target | None  # Check
+
+
+class CampaignCreate(Campaign):
+    targeting: Target | None = None
+
+
+class CampaignUpdate(BaseModel):
+    cost_per_impression: Annotated[float, Body()]  # Set ge and le
+    cost_per_click: Annotated[float, Body()]  # Set ge and le
+    ad_title: Annotated[str, Body()]  # Set limit
+    ad_text: Annotated[str, Body()]  # Set limit
+    targeting: Target | None = None

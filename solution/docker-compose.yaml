@@ -1,0 +1,32 @@
+name: ad_platform
+
+services:
+  app-container:
+    build: 
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      redis-server:
+        condition: service_started
+      postgres-server:
+        condition: service_healthy
+    ports:
+      - 8080:8080
+  postgres-server:
+    image: postgres
+    container_name: postgres-server
+    restart: always
+    shm_size: 128mb
+    volumes:
+      - ./postgres-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_PASSWORD: $POSTGRES_PASSWORD
+    ports:
+      - 5432:5432
+  redis-server:
+    image: redis
+    container_name: redis-server
+    restart: always
+    shm_size: 128mb
+    ports:
+      - 6380:6379

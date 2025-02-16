@@ -257,7 +257,9 @@ async def get_campaigns(advertiserId: UUID4,
 
         campaigns_obj_list: list[CampaignSchema] = []
         for campaign in campaigns:
-            campaigns_obj_list.append(campaign.convert_to_model())
+            campaign_model: CampaignSchema = CampaignSchema.model_validate(campaign,
+                                                                           from_attributes=True)
+            campaigns_obj_list.append(campaign_model)
         
         return campaigns_obj_list
 
@@ -277,7 +279,8 @@ async def get_campaign_by_id(advertiserId: UUID4,
         if campaign is None:
             raise DataNotFoundException("Campaign")
         
-        campaign_model: CampaignSchema = campaign.convert_to_model()
+        campaign_model: CampaignSchema = CampaignSchema.model_validate(campaign,
+                                                                       from_attributes=True)
 
     return campaign_model
 

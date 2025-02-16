@@ -1,4 +1,5 @@
 import os
+from typing import Any
 from fastapi.responses import JSONResponse
 import uvicorn
 
@@ -11,9 +12,9 @@ from schemas import (GenderEnum,
                      Client as ClientSchema,
                      AdvertiserUpsert,
                      MLScore as MLScoreSchema,
-                     Campaign as CampaignSchema)
+                     CampaignCreate as CampaignCreateSchema)
 from database import create_db, create_session  # mb refactor
-from database import Client, Advertiser, MLScore
+from database import Client, Advertiser, MLScore, Campaign, Target
 
 
 class DataNotFoundException(Exception):  # Rename
@@ -29,7 +30,7 @@ async def data_not_found_exception_handler(request: Request,
                                            exp: DataNotFoundException):
     return JSONResponse(
         status_code=404,
-        content={"status": "{exp.name} not found"}
+        content={"status": f"{exp.name} not found"}
     )
 
 
@@ -100,6 +101,7 @@ async def get_client_by_id(clientId: UUID4) -> ClientSchema:
     return response
 
 
+
 # Advertisers
 @app.post("/advertisers/bulk")
 async def upsert_advertisers(new_advertisers_request: list[AdvertiserUpsert]):
@@ -164,14 +166,24 @@ async def set_ml_score(request: MLScoreSchema):
     score: int = request.score
     with create_session() as session:
         try:
+            # Check if already exist and adv with client exist
+            clt_statement: Select = select(Client).where(Client.uuid == client_id)
+            client: Advertiser | None = session.scalars(clt_statement).one_or_none()
+             
+            adv_statement: Select = select(Advertiser).where(Advertiser.uuid == advertiser_id)
+            advertiser: Advertiser | None = session.scalars(adv_statement).one_or_none()
+
+            if client is None or advertiser is None:
+                raise DataNotFoundException(name="Advertiser or Client")
+
             new_score: MLScore = MLScore(
                 client_uuid=client_id, advertiser_uuid=advertiser_id, score=score
             )
             
             statement: Select = select(MLScore).where(
                 and_(
-                    MLScore.client_uuid == client_id,
-                    MLScore.advertiser_uuid == advertiser_id,
+                    MLScore.client_id == client_id,
+                    MLScore.advertiser_id == advertiser_id,
                 )
             )
             old_score: MLScore | None = session.scalars(statement).one_or_none()
@@ -190,8 +202,40 @@ async def set_ml_score(request: MLScoreSchema):
 # Campaigns
 @app.post('/advertisers/{advertiserId}/campaigns')
 async def add_campaign(advertiserId: UUID4,
-                       new_campaign: CampaignSchema):
-    
+                       new_campaign_request: CampaignCreateSchema):
+    with create_session() as session:
+        try:
+            statement: Select = select(Advertiser).where(Advertiser.uuid == advertiserId)
+            advertiser: Advertiser | None = session.scalars(statement).one_or_none()
+
+            if advertiser is None:
+                raise DataNotFoundException(name="Advertiser")
+             
+            # Check if already exist and adv exist
+            new_campaign: dict[str, Any] = new_campaign_request.model_dump(exclude={"targeting"}) 
+            new_target: dict[str, Any] = new_campaign_request.model_dump(include={"targeting"})["targeting"]
+            new_campaign["advertiser_id"] = str(advertiserId)
+
+            campaign: Campaign = Campaign(**new_campaign)
+            
+            session.add(campaign)
+            session.commit()
+            
+            new_target["campaign_id"] = campaign.campaign_id
+            target: Target = Target(**new_target)
+
+            response: dict[str, Any] = {}
+            response["campaign_id"] = campaign.campaign_id
+            response["advertiser_id"] = str(advertiserId)
+            response.update(**new_campaign_request.model_dump())
+
+            session.add(target)
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            raise e
+    return JSONResponse(content=response, status_code=201)
+
 
 if __name__ == "__main__":
     create_db()

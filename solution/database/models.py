@@ -1,7 +1,7 @@
 from uuid import uuid4
 from sqlalchemy.orm import DeclarativeBase, Mapped
 from sqlalchemy.orm import mapped_column, relationship
-from sqlalchemy import UUID
+from sqlalchemy import UUID, ForeignKey
 
 
 unique_uuid_column = mapped_column(UUID, primary_key=True, default=uuid4, unique=True)
@@ -31,15 +31,15 @@ class Advertiser(Base):
 
 class MLScore(Base):
     __tablename__ = "scores"
-    client_uuid: Mapped[UUID] = uuid_column._copy()
-    advertiser_uuid: Mapped[UUID] = uuid_column._copy()
+    client_id: Mapped[UUID] = uuid_column._copy()
+    advertiser_id: Mapped[UUID] = uuid_column._copy()
     score: Mapped[int]
 
 
 class Campaign(Base):
     __tablename__ = "campaigns"
-    campaign_uuid: Mapped[UUID] = unique_uuid_column._copy()
-    advertiser_uuid: Mapped[UUID] = uuid_column._copy()
+    campaign_id: Mapped[UUID] = unique_uuid_column._copy()
+    advertiser_id: Mapped[UUID] = mapped_column(UUID, ForeignKey("advertisers.uuid"))
     impressions_limit: Mapped[int]
     clicks_limit: Mapped[int]
     cost_per_impression: Mapped[float]
@@ -48,5 +48,18 @@ class Campaign(Base):
     ad_text: Mapped[str]
     start_date: Mapped[int]
     end_date: Mapped[int]
-
+    
     advertiser: Mapped["Advertiser"] = relationship(back_populates="campaigns")
+    target: Mapped["Target"] = relationship(back_populates="campaign")
+
+
+class Target(Base):
+    __tablename__ = "targets"
+    target_id: Mapped[UUID] = unique_uuid_column._copy()
+    campaign_id: Mapped[UUID] = mapped_column(UUID, ForeignKey("campaigns.campaign_id"))
+    gender: Mapped[str]
+    age_from: Mapped[int]
+    age_to: Mapped[int]
+    location: Mapped[str]
+    
+    campaign: Mapped["Campaign"] = relationship(back_populates="target")

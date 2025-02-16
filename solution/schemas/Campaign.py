@@ -1,5 +1,5 @@
 from .Target import Target
-from typing import Annotated
+from typing import Annotated, Any
 from pydantic import BaseModel, UUID4
 from fastapi import Body
 
@@ -18,7 +18,7 @@ class Campaign(BaseModel):
     targeting: Target | None  # Check
 
 
-class CampaignCreate(Campaign):
+class CampaignCreate(BaseModel):
     impressions_limit: Annotated[int, Body()]  # Set ge and le
     clicks_limit: Annotated[int, Body()]  # Set ge and le
     cost_per_impression: Annotated[float, Body()]  # Set ge and le

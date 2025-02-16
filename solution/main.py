@@ -244,29 +244,42 @@ async def get_campaigns(advertiserId: UUID4,
                         size: Annotated[int, Query(gt=0)] = 10,
                         page: Annotated[int, Query(ge=0)] = 1):
     with create_session() as session:
-        statement: Select = select(Campaign).where(Campaign.advertiser_id == advertiserId)
+        statement: Select = (
+            select(Campaign)
+            .where(Campaign.advertiser_id == advertiserId)
+            .offset((page - 1) * size)
+            .limit(size)
+        )
         campaigns: Sequence[Campaign] = session.scalars(statement).all()
         
         if len(campaigns) == 0:
-            raise DataNotFoundException("Campaign")
-        
-        start_ind: int = (page - 1) * size
-        end_ind: int = page * size
-        paged_campaigns = campaigns[start_ind:end_ind]
+            raise DataNotFoundException("Campaigns")
 
         campaigns_obj_list: list[CampaignSchema] = []
-        for campaign in paged_campaigns:
-            campaign_dict: dict[str, Any]  = campaign.__dict__
-            target_dict: dict[str, Any] = campaign.target.__dict__
-            
-            del campaign_dict["_sa_instance_state"]
-            campaign_dict.update(**target_dict)
-            campaign_dict["targeting"] = target_dict
-
-            campaign_obj: CampaignSchema = CampaignSchema(**campaign_dict)
-            campaigns_obj_list.append(campaign_obj)
+        for campaign in campaigns:
+            campaigns_obj_list.append(campaign.convert_to_model())
         
         return campaigns_obj_list
+
+
+@app.get("/advertisers/{advertiserId}/campaigns/{campaignId}")
+async def get_campaign_by_id(advertiserId: UUID4,
+                             campaignId: UUID4):
+    with create_session() as session:
+        statement: Select = select(Campaign).where(
+            and_(
+                Campaign.advertiser_id == advertiserId,
+                Campaign.campaign_id == campaignId,
+            )
+        )
+        campaign: Campaign | None = session.scalars(statement).one_or_none()
+        
+        if campaign is None:
+            raise DataNotFoundException("Campaign")
+        
+        campaign_model: CampaignSchema = campaign.convert_to_model()
+
+    return campaign_model
 
 
 if __name__ == "__main__":

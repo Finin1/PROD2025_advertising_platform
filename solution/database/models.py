@@ -1,7 +1,10 @@
+from typing import Any
 from uuid import uuid4
 from sqlalchemy.orm import DeclarativeBase, Mapped
 from sqlalchemy.orm import mapped_column, relationship
 from sqlalchemy import UUID, ForeignKey
+
+from schemas import Campaign as CampaignSchema
 
 
 unique_uuid_column = mapped_column(UUID, primary_key=True, default=uuid4, unique=True)
@@ -52,6 +55,17 @@ class Campaign(Base):
     advertiser: Mapped["Advertiser"] = relationship(back_populates="campaigns")
     target: Mapped["Target"] = relationship(back_populates="campaign")
 
+    def convert_to_model(self) -> CampaignSchema:
+        campaign_dict: dict[str, Any] = self.__dict__
+        target_dict: dict[str, Any] = self.target.__dict__
+        
+        del campaign_dict["_sa_instance_state"]
+        campaign_dict.update(**target_dict)
+        campaign_dict["targeting"] = target_dict
+
+        campaign_obj: CampaignSchema = CampaignSchema(**campaign_dict)
+        
+        return campaign_obj
     
 
 class Target(Base):

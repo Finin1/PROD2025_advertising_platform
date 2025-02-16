@@ -1,17 +1,18 @@
 import os
-from typing import Any
+from typing import Annotated, Any, Sequence
 from fastapi.responses import JSONResponse
 import uvicorn
 
 from pydantic import UUID4
 from sqlalchemy import and_, select, Select
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from schemas import (GenderEnum,
                      Advertiser as AdvertiserSchema,
                      ClientUpsert, 
                      Client as ClientSchema,
                      AdvertiserUpsert,
                      MLScore as MLScoreSchema,
+                     Campaign as CampaignSchema,
                      CampaignCreate as CampaignCreateSchema)
 from database import create_db, create_session  # mb refactor
 from database import Client, Advertiser, MLScore, Campaign, Target
@@ -223,18 +224,49 @@ async def add_campaign(advertiserId: UUID4,
             
             new_target["campaign_id"] = campaign.campaign_id
             target: Target = Target(**new_target)
-
+            
             response: dict[str, Any] = {}
             response["campaign_id"] = campaign.campaign_id
             response["advertiser_id"] = str(advertiserId)
             response.update(**new_campaign_request.model_dump())
-
+            response_campaign: CampaignSchema = CampaignSchema(**response)
+            
             session.add(target)
             session.commit()
         except Exception as e:
             session.rollback()
             raise e
-    return JSONResponse(content=response, status_code=201)
+    return JSONResponse(content=response_campaign, status_code=201)
+
+
+@app.get("/advertisers/{advertiserId}/campaigns")
+async def get_campaigns(advertiserId: UUID4,
+                        size: Annotated[int, Query(gt=0)] = 10,
+                        page: Annotated[int, Query(ge=0)] = 1):
+    with create_session() as session:
+        statement: Select = select(Campaign).where(Campaign.advertiser_id == advertiserId)
+        campaigns: Sequence[Campaign] = session.scalars(statement).all()
+        
+        if len(campaigns) == 0:
+            raise DataNotFoundException("Campaign")
+        
+        start_ind: int = (page - 1) * size
+        end_ind: int = page * size
+        paged_campaigns = campaigns[start_ind:end_ind]
+
+        campaigns_obj_list: list[CampaignSchema] = []
+        for campaign in paged_campaigns:
+            campaign_dict: dict[str, Any]  = campaign.__dict__
+            target_dict: dict[str, Any] = campaign.target.__dict__
+            
+            del campaign_dict["_sa_instance_state"]
+            campaign_dict.update(**target_dict)
+            campaign_dict["targeting"] = target_dict
+
+            campaign_obj: CampaignSchema = CampaignSchema(**campaign_dict)
+            campaigns_obj_list.append(campaign_obj)
+        
+        return campaigns_obj_list
 
 
 if __name__ == "__main__":

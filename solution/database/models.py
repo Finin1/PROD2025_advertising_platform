@@ -52,6 +52,7 @@ class Campaign(Base):
     advertiser: Mapped["Advertiser"] = relationship(back_populates="campaigns")
     target: Mapped["Target"] = relationship(back_populates="campaign")
 
+    
 
 class Target(Base):
     __tablename__ = "targets"

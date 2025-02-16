@@ -40,3 +40,4 @@ async def test_create_client():
         response = await ac.post("/api/client/bulk", json=new_clients_dict)
         
         assert response.status_code == 201, "Create error"
+

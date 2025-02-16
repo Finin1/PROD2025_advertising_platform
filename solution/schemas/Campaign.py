@@ -19,6 +19,14 @@ class Campaign(BaseModel):
 
 
 class CampaignCreate(Campaign):
+    impressions_limit: Annotated[int, Body()]  # Set ge and le
+    clicks_limit: Annotated[int, Body()]  # Set ge and le
+    cost_per_impression: Annotated[float, Body()]  # Set ge and le
+    cost_per_click: Annotated[float, Body()]  # Set ge and le
+    ad_title: Annotated[str, Body()]  # Set limit
+    ad_text: Annotated[str, Body()]  # Set limit
+    start_date: Annotated[int, Body()]  # int32
+    end_date: Annotated[int, Body()]  # int32
     targeting: Target | None = None
 
 

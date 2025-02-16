@@ -3,7 +3,7 @@ import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
 
-from database import Base, Client
+from database import Base, Client, Advertiser, MLScore, Campaign
 
 
 POSTGRES_CONN = os.getenv('POSTGRES_CONN', "postgres://postgres:123654789@localhost:5432/postgres")

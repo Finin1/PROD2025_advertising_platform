@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 from pydantic import BaseModel, UUID4
 from fastapi import Body
 
@@ -37,3 +37,7 @@ class Advertiser(BaseModel):
         )
         dumped_obj["advertiser_id"] = str(dumped_obj["advertiser_id"])
         return dumped_obj
+    
+
+class AdvertiserUpsert(Advertiser):
+    ...

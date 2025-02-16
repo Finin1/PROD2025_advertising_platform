@@ -3,19 +3,34 @@ from fastapi.responses import JSONResponse
 import uvicorn
 
 from pydantic import UUID4
-from sqlalchemy import select, Select
-from fastapi import FastAPI
-from fastapi.exceptions import HTTPException
-from schemas import GenderEnum, Advertiser as AdvertiserSchema, Client as ClientSchema
+from sqlalchemy import and_, select, Select
+from fastapi import FastAPI, Request
+from schemas import (GenderEnum,
+                     Advertiser as AdvertiserSchema,
+                     ClientUpsert, 
+                     Client as ClientSchema,
+                     AdvertiserUpsert,
+                     MLScore as MLScoreSchema,
+                     Campaign as CampaignSchema)
 from database import create_db, create_session  # mb refactor
-from database import Client, Advertiser
+from database import Client, Advertiser, MLScore
 
 
-class NotFound(HTTPException):  # Rename
-    pass
+class DataNotFoundException(Exception):  # Rename
+    def __init__(self, name: str):
+        self.name = name
 
 
 app = FastAPI(root_path="/api")
+
+
+@app.exception_handler(DataNotFoundException)
+async def data_not_found_exception_handler(request: Request,
+                                           exp: DataNotFoundException):
+    return JSONResponse(
+        status_code=404,
+        content={"status": "{exp.name} not found"}
+    )
 
 
 @app.get("/ping")
@@ -25,7 +40,7 @@ async def ping():
 
 # Clients
 @app.post("/client/bulk")
-async def create_client(new_clients_request: list[ClientSchema]):
+async def upsert_clients(new_clients_request: list[ClientUpsert]):
     with create_session() as session:
         try:
             for new_client_request in new_clients_request:
@@ -57,8 +72,9 @@ async def create_client(new_clients_request: list[ClientSchema]):
             session.rollback()
             #  raise WrongData
     return JSONResponse(
-        content=[client.model_dump() for client in new_clients_request], status_code=201
-    )  # Create OK obj
+        content=[client.model_dump() for client in new_clients_request],
+        status_code=201
+    )
 
 
 @app.get("/client/{clientId}")
@@ -70,7 +86,7 @@ async def get_client_by_id(clientId: UUID4) -> ClientSchema:
         client: Client | None = session.scalars(statement).one_or_none()
 
         if client is None:
-            raise NotFound(status_code=404)
+            raise DataNotFoundException(name="Client")
 
         uuid: UUID4 = client.uuid
         login: str = client.login
@@ -85,28 +101,8 @@ async def get_client_by_id(clientId: UUID4) -> ClientSchema:
 
 
 # Advertisers
-@app.get("/advertisers/{advertiserId}")
-async def get_advertiser_by_id(advertiserId: UUID4):
-    with create_session() as session:
-        statement: Select = select(Advertiser).where(
-            Advertiser.uuid == advertiserId
-        )  # Catch uuid len error
-        advertiser: Advertiser | None = session.scalars(statement).one_or_none()
-
-        if advertiser is None:
-            raise NotFound(status_code=404)
-
-        advertiser_uuid: UUID4 = advertiser.uuid
-        name: str = advertiser.name
-
-        response: AdvertiserSchema = AdvertiserSchema(
-            advertiser_id=advertiser_uuid, name=name
-        )
-    return response
-
-
 @app.post("/advertisers/bulk")
-async def create_advertiser(new_advertisers_request: list[AdvertiserSchema]):
+async def upsert_advertisers(new_advertisers_request: list[AdvertiserUpsert]):
     with create_session() as session:
         try:
             # Catch wrong data
@@ -137,8 +133,65 @@ async def create_advertiser(new_advertisers_request: list[AdvertiserSchema]):
     return JSONResponse(
         content=[advertiser.model_dump() for advertiser in new_advertisers_request],
         status_code=201
-    )  # Create OK obj
+    )
 
+
+@app.get("/advertisers/{advertiserId}")
+async def get_advertiser_by_id(advertiserId: UUID4):
+    with create_session() as session:
+        statement: Select = select(Advertiser).where(
+            Advertiser.uuid == advertiserId
+        )  # Catch uuid len error
+        advertiser: Advertiser | None = session.scalars(statement).one_or_none()
+
+        if advertiser is None:
+            raise DataNotFoundException(name="Advertiser")
+
+        advertiser_uuid: UUID4 = advertiser.uuid
+        name: str = advertiser.name
+
+        response: AdvertiserSchema = AdvertiserSchema(
+            advertiser_id=advertiser_uuid, name=name
+        )
+    return response
+
+
+# ML score
+@app.post("/ml-scores")
+async def set_ml_score(request: MLScoreSchema):
+    client_id: UUID4 = request.client_id
+    advertiser_id: UUID4 = request.advertiser_id
+    score: int = request.score
+    with create_session() as session:
+        try:
+            new_score: MLScore = MLScore(
+                client_uuid=client_id, advertiser_uuid=advertiser_id, score=score
+            )
+            
+            statement: Select = select(MLScore).where(
+                and_(
+                    MLScore.client_uuid == client_id,
+                    MLScore.advertiser_uuid == advertiser_id,
+                )
+            )
+            old_score: MLScore | None = session.scalars(statement).one_or_none()
+
+            if old_score is not None:
+                session.merge(new_score)
+            else:
+                session.add(new_score)
+            session.commit()
+        except Exception as e:
+            print(e)
+            session.rollback()
+    return {"status": "Score added correctly"}
+
+
+# Campaigns
+@app.post('/advertisers/{advertiserId}/campaigns')
+async def add_campaign(advertiserId: UUID4,
+                       new_campaign: CampaignSchema):
+    
 
 if __name__ == "__main__":
     create_db()

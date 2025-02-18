@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Optional
 from uuid import uuid4
 from sqlalchemy.orm import DeclarativeBase, Mapped
 from sqlalchemy.orm import mapped_column, relationship
@@ -60,9 +60,9 @@ class Target(Base):
     __tablename__ = "targets"
     target_id: Mapped[UUID] = unique_uuid_column._copy()
     campaign_id: Mapped[UUID] = mapped_column(UUID, ForeignKey("campaigns.campaign_id"), unique=True)
-    gender: Mapped[str]
-    age_from: Mapped[int]
-    age_to: Mapped[int]
-    location: Mapped[str]
+    gender: Mapped[Optional[str]]
+    age_from: Mapped[Optional[int]]
+    age_to: Mapped[Optional[int]]
+    location: Mapped[Optional[str]]
     
     campaign: Mapped["Campaign"] = relationship(back_populates="targeting")

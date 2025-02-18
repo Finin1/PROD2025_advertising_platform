@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 import uvicorn
 
 from pydantic import UUID4
-from sqlalchemy import and_, select, Select
+from sqlalchemy import and_, or_, not_, null, select, Select
 from fastapi import FastAPI, Query, Request
 from schemas import (GenderEnum,
                      Advertiser as AdvertiserSchema,
@@ -15,7 +15,8 @@ from schemas import (GenderEnum,
                      Campaign as CampaignSchema,
                      CampaignCreate as CampaignCreateSchema,
                      CampaignUpdate as CampaignUpdateSchema,
-                     Target as TargetSchema)
+                     Target as TargetSchema,
+                     Ad as AdSchema)
 from database import create_db, create_session  # mb refactor
 from database import Client, Advertiser, MLScore, Campaign, Target
 
@@ -180,7 +181,7 @@ async def set_ml_score(request: MLScoreSchema):
                 raise DataNotFoundException(name="Advertiser or Client")
 
             new_score: MLScore = MLScore(
-                client_uuid=client_id, advertiser_uuid=advertiser_id, score=score
+                client_id=client_id, advertiser_id=advertiser_id, score=score
             )
             
             statement: Select = select(MLScore).where(
@@ -239,7 +240,9 @@ async def add_campaign(advertiserId: UUID4,
         except Exception as e:
             session.rollback()
             raise e
-    return JSONResponse(content=response_campaign, status_code=201)
+    
+    return JSONResponse(content=response_campaign.model_dump(exclude_none=True, mode="json"),
+                        status_code=201)
 
 
 @app.get("/advertisers/{advertiserId}/campaigns")
@@ -369,10 +372,60 @@ async def delete_campaign(advertiserId: UUID4,
     return
 
 
-# @app.get("/ads")
-# async def get_ads(clientId: Annotated[UUID4, Query()]):
+@app.get("/ads")
+async def get_ads(clientId: Annotated[UUID4, Query()]):
+    with create_session() as session:
+        client_statement: Select = select(Client).where(Client.uuid == clientId)
+        client: Client | None = session.scalars(client_statement).one_or_none()
+
+        if client is None:
+            raise DataNotFoundException("Client")
+
+        campaign_statement: Select = (
+            select(Campaign)
+            .join(Target, Campaign.campaign_id == Target.campaign_id)
+            .join(
+                MLScore,
+                and_(
+                    MLScore.client_id == str(clientId),
+                    MLScore.advertiser_id == Campaign.advertiser_id,
+                )
+            )
+            .where(
+                and_(
+                    or_(
+                        (gender := Target.gender) == null(),
+                        gender == client.gender,
+                    ),
+                    or_(
+                        (location := Target.location) == null(),
+                        location == client.location,
+                    ),
+                    or_(
+                        (age_from := Target.age_from) == null(),
+                        age_from <= client.age,
+                    ),
+                    or_(
+                        (age_to := Target.age_to) == null(),
+                        age_to >= client.age,
+                    ),
+                )
+            )
+            .order_by(MLScore.score)
+        )
+        campaign: Campaign | None = session.scalars(campaign_statement).first()
+        
+        if campaign is None:
+            raise DataNotFoundException("Campaigns")
+
+        request: AdSchema = AdSchema.model_validate(campaign, from_attributes=True)
+    return request
 
 
+# @app.post("/ads/{adId}/click", status_code=204)
+# async def add_click(adId: Annotated[UUID4, Query()],
+#                     client_id: ClientId):
+    
 if __name__ == "__main__":
     create_db()
     host: str = os.getenv("SERVER_HOST", "0.0.0.0")

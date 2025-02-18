@@ -59,7 +59,7 @@ class Campaign(Base):
 class Target(Base):
     __tablename__ = "targets"
     target_id: Mapped[UUID] = unique_uuid_column._copy()
-    campaign_id: Mapped[UUID] = mapped_column(UUID, ForeignKey("campaigns.campaign_id"))
+    campaign_id: Mapped[UUID] = mapped_column(UUID, ForeignKey("campaigns.campaign_id"), unique=True)
     gender: Mapped[str]
     age_from: Mapped[int]
     age_to: Mapped[int]

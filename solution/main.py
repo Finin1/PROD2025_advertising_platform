@@ -13,7 +13,9 @@ from schemas import (GenderEnum,
                      AdvertiserUpsert,
                      MLScore as MLScoreSchema,
                      Campaign as CampaignSchema,
-                     CampaignCreate as CampaignCreateSchema)
+                     CampaignCreate as CampaignCreateSchema,
+                     CampaignUpdate as CampaignUpdateSchema,
+                     Target as TargetSchema)
 from database import create_db, create_session  # mb refactor
 from database import Client, Advertiser, MLScore, Campaign, Target
 
@@ -201,6 +203,7 @@ async def set_ml_score(request: MLScoreSchema):
 
 
 # Campaigns
+# !!! CHECK START DATE
 @app.post('/advertisers/{advertiserId}/campaigns')
 async def add_campaign(advertiserId: UUID4,
                        new_campaign_request: CampaignCreateSchema):
@@ -283,6 +286,91 @@ async def get_campaign_by_id(advertiserId: UUID4,
                                                                        from_attributes=True)
 
     return campaign_model
+
+
+@app.put("/advertisers/{advertiserId}/campaigns/{campaignId}")
+async def update_campaign(advertiserId: UUID4,
+                          campaignId: UUID4,
+                          updated_campaign_request: CampaignUpdateSchema):
+    with create_session() as session:
+        campaign_statement: Select = select(Campaign).where(
+            and_(
+                Campaign.campaign_id == campaignId,
+                Campaign.advertiser_id == advertiserId
+            )
+        )
+        campaign: Campaign | None = session.scalars(campaign_statement).one_or_none()
+        
+        # target_statement: Select = select(Target).where(Target.campaign_id == campaignId)
+        # target: Target | None = session.scalars(target_statement).one_or_none()
+
+        if campaign is None:
+            raise DataNotFoundException("Campaign")
+
+        campaign_model: CampaignSchema = CampaignSchema.model_validate(campaign,
+                                                                       from_attributes=True)
+        dumped_campaign_model: dict[str, Any] = campaign_model.model_dump()
+        dumped_campaign_model.update(updated_campaign_request.model_dump(exclude={"targeting"},
+                                                                         exclude_none=True))
+        
+        campaign_model = CampaignSchema.model_validate(dumped_campaign_model)
+
+        del dumped_campaign_model["targeting"]
+
+        dumped_target_model: dict[str, Any] = campaign_model.model_dump(
+            include={"targeting"}
+        )["targeting"]
+
+        if updated_campaign_request.targeting is not None:
+            dumped_target_model.update(updated_campaign_request.targeting
+                                       .model_dump(exclude_none=True))
+        
+        campaign_model.targeting = TargetSchema.model_validate(dumped_target_model)
+
+        dumped_target_model["target_id"] = campaign.targeting.target_id
+        dumped_target_model["campaign_id"] = campaign.targeting.campaign_id   
+        try:
+            updated_target: Target = Target(**dumped_target_model)
+            updated_campaign: Campaign = Campaign(**dumped_campaign_model)
+            session.merge(updated_campaign)
+            session.merge(updated_target)
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            raise e
+    return campaign_model
+
+
+@app.delete("/advertisers/{advertiserId}/campaigns/{campaignId}", status_code=204)
+async def delete_campaign(advertiserId: UUID4,
+                          campaignId: UUID4):
+    with create_session() as session:
+        campaign_statement: Select = select(Campaign).where(
+            and_(
+                Campaign.campaign_id == campaignId,
+                Campaign.advertiser_id == advertiserId
+            )
+        )
+        campaign: Campaign | None = session.scalars(campaign_statement).one_or_none()
+        
+        target_statement: Select = select(Target).where(Target.campaign_id == campaignId)
+        target: Target | None = session.scalars(target_statement).one_or_none()
+
+        if campaign is None:
+            raise DataNotFoundException("Campaign")
+
+        try:
+            session.delete(target)
+            session.delete(campaign)
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            raise e
+    return
+
+
+# @app.get("/ads")
+# async def get_ads(clientId: Annotated[UUID4, Query()]):
 
 
 if __name__ == "__main__":

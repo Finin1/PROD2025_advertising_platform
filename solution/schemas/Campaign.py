@@ -32,7 +32,7 @@ class CampaignCreate(BaseModel):
 
 class CampaignUpdate(BaseModel):
     cost_per_impression: Annotated[float | None, Body()] = None  # Set ge and le
-    cost_per_click: Annotated[float | None, Body()] = None # Set ge and le
+    cost_per_click: Annotated[float | None, Body()] = None  # Set ge and le
     ad_title: Annotated[str | None, Body()] = None  # Set limit
     ad_text: Annotated[str | None, Body()] = None  # Set limit
     targeting: Target | None = None

@@ -2,9 +2,7 @@ from typing import Any, Optional
 from uuid import uuid4
 from sqlalchemy.orm import DeclarativeBase, Mapped
 from sqlalchemy.orm import mapped_column, relationship
-from sqlalchemy import UUID, ForeignKey
-
-from schemas import Campaign as CampaignSchema, Target as TargetSchema
+from sqlalchemy import UUID, ForeignKey, BigInteger
 
 
 unique_uuid_column = mapped_column(UUID, primary_key=True, default=uuid4, unique=True)
@@ -43,15 +41,25 @@ class Campaign(Base):
     __tablename__ = "campaigns"
     campaign_id: Mapped[UUID] = unique_uuid_column._copy()
     advertiser_id: Mapped[UUID] = mapped_column(UUID, ForeignKey("advertisers.uuid"))
+    
     impressions_limit: Mapped[int]
     clicks_limit: Mapped[int]
+    
     cost_per_impression: Mapped[float]
     cost_per_click: Mapped[float]
+    
     ad_title: Mapped[str]
     ad_text: Mapped[str]
-    start_date: Mapped[int]
-    end_date: Mapped[int]
     
+    start_date: Mapped[int] = mapped_column(BigInteger())
+    end_date: Mapped[int] = mapped_column(BigInteger())
+    
+    clicks_cost: Mapped[float] = mapped_column(default=0.0)
+    impressions_cost: Mapped[float] = mapped_column(default=0.0)
+    
+    clicks_count: Mapped[int] = mapped_column(default=0)
+    impressions_count: Mapped[int] = mapped_column(default=0)
+
     advertiser: Mapped["Advertiser"] = relationship(back_populates="campaigns")
     targeting: Mapped["Target"] = relationship(back_populates="campaign")
 
@@ -66,3 +74,9 @@ class Target(Base):
     location: Mapped[Optional[str]]
     
     campaign: Mapped["Campaign"] = relationship(back_populates="targeting")
+
+
+class Click(Base):
+    __tablename__ = "clicks"
+    ad_id: Mapped[UUID] = uuid_column._copy()
+    client_id: Mapped[UUID] = uuid_column._copy()

@@ -8,3 +8,7 @@ class Ad(BaseModel):
     ad_title: Annotated[str, Body()]  # Set limit
     ad_text: Annotated[str, Body()]  # Set limit
     advertiser_id: UUID4
+
+
+class AdClick(BaseModel):
+    client_id: UUID4

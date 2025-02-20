@@ -1,4 +1,4 @@
-from .Ad import Ad
+from .Ad import Ad, AdClick
 from .Advertiser import Advertiser, AdvertiserUpsert
 from .Campaign import Campaign, CampaignCreate, CampaignUpdate
 from .Client import Client, ClientUpsert, GenderEnum

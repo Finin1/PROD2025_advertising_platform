@@ -4,8 +4,9 @@ from fastapi.responses import JSONResponse
 import uvicorn
 
 from pydantic import UUID4
-from sqlalchemy import and_, or_, not_, null, select, Select
-from fastapi import FastAPI, Query, Request
+from sqlalchemy import and_, or_, null, select, Select
+from sqlalchemy.sql.functions import coalesce
+from fastapi import FastAPI, Path, Query, Request
 from schemas import (GenderEnum,
                      Advertiser as AdvertiserSchema,
                      ClientUpsert, 
@@ -16,14 +17,21 @@ from schemas import (GenderEnum,
                      CampaignCreate as CampaignCreateSchema,
                      CampaignUpdate as CampaignUpdateSchema,
                      Target as TargetSchema,
-                     Ad as AdSchema)
+                     Ad as AdSchema,
+                     AdClick,
+                     Stats as StatsSchema)
 from database import create_db, create_session  # mb refactor
-from database import Client, Advertiser, MLScore, Campaign, Target
+from database import Client, Advertiser, MLScore, Campaign, Target, Click
 
 
 class DataNotFoundException(Exception):  # Rename
     def __init__(self, name: str):
         self.name = name
+
+
+class LimitExceedException(Exception):
+    def __init__(self, *args):
+        super().__init__(*args)
 
 
 app = FastAPI(root_path="/api")
@@ -35,6 +43,15 @@ async def data_not_found_exception_handler(request: Request,
     return JSONResponse(
         status_code=404,
         content={"status": f"{exp.name} not found"}
+    )
+
+
+@app.exception_handler(LimitExceedException)
+async def limit_exceed_exception_handler(request: Request,
+                                         exp: DataNotFoundException):
+    return JSONResponse(
+        status_code=429,
+        content={"status": "Click limit exceed"}
     )
 
 
@@ -386,32 +403,28 @@ async def get_ads(clientId: Annotated[UUID4, Query()]):
             .join(Target, Campaign.campaign_id == Target.campaign_id)
             .join(
                 MLScore,
-                and_(
-                    MLScore.client_id == str(clientId),
-                    MLScore.advertiser_id == Campaign.advertiser_id,
-                )
+                or_(
+                    and_(
+                        MLScore.client_id == str(clientId),
+                        MLScore.advertiser_id == Campaign.advertiser_id,
+                    )
+                ),
             )
             .where(
                 and_(
-                    or_(
-                        (gender := Target.gender) == null(),
-                        gender == client.gender,
-                    ),
+                    or_((gender := Target.gender) == null(), gender == client.gender),
                     or_(
                         (location := Target.location) == null(),
                         location == client.location,
                     ),
                     or_(
-                        (age_from := Target.age_from) == null(),
-                        age_from <= client.age,
+                        (age_from := Target.age_from) == null(), age_from <= client.age
                     ),
-                    or_(
-                        (age_to := Target.age_to) == null(),
-                        age_to >= client.age,
-                    ),
+                    or_((age_to := Target.age_to) == null(), age_to >= client.age),
+                    Campaign.impressions_count < Campaign.impressions_limit
                 )
             )
-            .order_by(MLScore.score)
+            .order_by(coalesce(MLScore.score, 0).desc())
         )
         campaign: Campaign | None = session.scalars(campaign_statement).first()
         
@@ -419,13 +432,67 @@ async def get_ads(clientId: Annotated[UUID4, Query()]):
             raise DataNotFoundException("Campaigns")
 
         request: AdSchema = AdSchema.model_validate(campaign, from_attributes=True)
+        
+        try:
+            campaign.impressions_count += 1
+            session.merge(campaign)
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            raise e
     return request
 
 
-# @app.post("/ads/{adId}/click", status_code=204)
-# async def add_click(adId: Annotated[UUID4, Query()],
-#                     client_id: ClientId):
+@app.post("/ads/{adId}/click", status_code=204)
+async def add_click(adId: Annotated[UUID4, Path()],
+                    ad_click_request: AdClick):
+    client_id: UUID4 = ad_click_request.client_id
+    with create_session() as session:
+        try:
+            statement: Select = select(Click).where(and_(Click.ad_id == adId,
+                                                    Click.client_id == client_id))
+            clicked: Click | None = session.scalars(statement).one_or_none()
+            
+            if clicked is None:
+                campaign_statement: Select = select(Campaign).where(Campaign.campaign_id == adId)
+                campaign: Campaign | None = session.scalars(campaign_statement).one_or_none()
+            
+                if campaign is None:
+                    raise DataNotFoundException("Ad")
+                
+                if campaign.clicks_limit >= campaign.clicks_count + 1:
+                    campaign.clicks_cost += campaign.cost_per_click
+                    campaign.clicks_count += 1
+                else:
+                    raise LimitExceedException  # Set http code to raise
+                
+                new_click: Click = Click(ad_id=adId, client_id=client_id)
+                
+                session.add(new_click)
+                session.merge(campaign)
+                session.commit()
+            else:
+                return
+        except Exception as e:
+            session.rollback()
+            raise e
+    return
+
+
+# Statistics
+@app.get("/stats/campaigns/{campaignId}")
+async def get_stats(campaignId: UUID4):
+    with create_session() as session:
+        statement: Select = select(Campaign).where(Campaign.campaign_id == campaignId)
+        campaign: Campaign | None = session.scalars(statement).one_or_none()
+
+        if campaign is None:
+            raise DataNotFoundException("Campaign")
+
+        stat: StatsSchema = StatsSchema.model_validate(campaign, from_attributes=True)
+    return stat
     
+
 if __name__ == "__main__":
     create_db()
     host: str = os.getenv("SERVER_HOST", "0.0.0.0")

@@ -614,6 +614,31 @@ async def get_daily_stat(campaignId: UUID4):
     return response_stat_list
 
 
+@app.get("/stats/advertisers/{advertiserId}/campaigns/daily")
+async def get_advertisers_daily_campaigns_stat(advertiserId: UUID4):
+    with create_session() as session:
+        campaigns_statement: Select = select(Campaign).where(Campaign.advertiser_id == advertiserId)
+        campaigns: list[Campaign] = session.scalars(campaigns_statement).all()
+
+        if len(campaigns) == 0:
+            raise DataNotFoundException("Campaign")
+        
+        stat_by_day: dict[str, DailyStatsSchema] = {}
+
+        for campaign in campaigns:
+            statistics: list[Statistic] = campaign.statistics
+            for statistic in statistics:
+                date = statistic.date
+                if date not in stat_by_day:
+                    stat_by_day[date] = DailyStatsSchema(date=date)
+                daily_stat = stat_by_day[date]
+                daily_stat.impressions_count += statistic.impressions_count
+                daily_stat.clicks_count += statistic.clicks_count
+                daily_stat.spent_impressions += statistic.spent_impressions
+                daily_stat.spent_clicks += statistic.spent_clicks
+    return sorted(stat_by_day.values(), key=lambda stat: stat.date)
+
+
 if __name__ == "__main__":
     create_db()
     host: str = os.getenv("SERVER_HOST", "0.0.0.0")

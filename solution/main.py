@@ -1,9 +1,9 @@
 import os
+import uvicorn
 
 from typing import Annotated, Any, Sequence
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-import uvicorn
 
 from pydantic import UUID4
 from sqlalchemy import and_, or_, null, select, Select
@@ -41,8 +41,8 @@ class LimitExceedException(Exception):
         super().__init__(*args)
 
 
-REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
-REDIS_PORT = os.getenv("REDIS_PORT", "6380")
+REDIS_HOST = "redis-server"  # os.getenv("REDIS_HOST", "redis-server")
+REDIS_PORT = "6379"  # os.getenv("REDIS_PORT", "6379")
 r_con = Redis(host=REDIS_HOST, port=REDIS_PORT, db=0, decode_responses=True)
 
 
@@ -683,5 +683,5 @@ async def edit_time(time_request: TimeSchema):
 if __name__ == "__main__":
     create_db()
     host: str = os.getenv("SERVER_HOST", "0.0.0.0")
-    port: int = int(os.getenv("SERVER_PORT", 8080))
+    port: int = 8080
     uvicorn.run(app=app, host=host, port=port)

@@ -5,9 +5,9 @@ from sqlalchemy.orm import sessionmaker, Session
 
 from . import Base, Client, Advertiser, MLScore, Campaign
 
-
-POSTGRES_CONN = os.getenv('POSTGRES_CONN', "postgres://postgres:123654789@localhost:5432/postgres")
-POSTGRES_CONN = POSTGRES_CONN.replace('postgres', 'postgresql+psycopg2', 1)
+POSTGRES_PASS = os.getenv("POSTGRES_PASSWORD", 123654789)
+POSTGRES_CONN = f"postgresql+psycopg2://postgres:{POSTGRES_PASS}@postgres-server:5432/postgres"  # os.getenv('POSTGRES_CONN', "postgres://postgres:123654789@postgres-server:5432/postgres")
+# POSTGRES_CONN = POSTGRES_CONN.replace('postgres', 'postgresql+psycopg2', 1)
 
 engine = create_engine(POSTGRES_CONN)
 

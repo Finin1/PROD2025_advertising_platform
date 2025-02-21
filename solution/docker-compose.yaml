@@ -5,13 +5,11 @@ services:
     build: 
       context: .
       dockerfile: Dockerfile
-    depends_on:
-      redis-server:
-        condition: service_started
-      postgres-server:
-        condition: service_healthy
+    links:
+      - postgres-server
+      - redis-server
     ports:
-      - 8080:8080
+      - $SERVER_PORT:8080
   postgres-server:
     image: postgres
     container_name: postgres-server
@@ -21,12 +19,8 @@ services:
       - ./postgres-data:/var/lib/postgresql/data
     environment:
       POSTGRES_PASSWORD: $POSTGRES_PASSWORD
-    ports:
-      - 5432:5432
   redis-server:
     image: redis
     container_name: redis-server
     restart: always
     shm_size: 128mb
-    ports:
-      - 6380:6379

@@ -54,14 +54,16 @@ class Campaign(Base):
     start_date: Mapped[int] = mapped_column(BigInteger())
     end_date: Mapped[int] = mapped_column(BigInteger())
     
-    clicks_cost: Mapped[float] = mapped_column(default=0.0)
-    impressions_cost: Mapped[float] = mapped_column(default=0.0)
-    
-    clicks_count: Mapped[int] = mapped_column(default=0)
-    impressions_count: Mapped[int] = mapped_column(default=0)
+    total_clicks: Mapped[int] = mapped_column(default=0)
+    total_impressions: Mapped[int] = mapped_column(default=0)
+    # clicks_cost: Mapped[float] = mapped_column(default=0.0)
+    # impressions_cost: Mapped[float] = mapped_column(default=0.0)
+    # clicks_count: Mapped[int] = mapped_column(default=0)
+    # impressions_count: Mapped[int] = mapped_column(default=0)
 
     advertiser: Mapped["Advertiser"] = relationship(back_populates="campaigns")
     targeting: Mapped["Target"] = relationship(back_populates="campaign")
+    statistics: Mapped[list["Statistic"]] = relationship(back_populates="campaign")
 
 
 class Target(Base):
@@ -80,3 +82,17 @@ class Click(Base):
     __tablename__ = "clicks"
     ad_id: Mapped[UUID] = uuid_column._copy()
     client_id: Mapped[UUID] = uuid_column._copy()
+
+
+class Statistic(Base):
+    __tablename__ = "statistics"
+    statistic_id: Mapped[UUID] = unique_uuid_column._copy()
+    campaign_id: Mapped[UUID] = mapped_column(UUID, ForeignKey("campaigns.campaign_id"))
+    spent_clicks: Mapped[float] = mapped_column(default=0.0)
+    spent_impressions: Mapped[float] = mapped_column(default=0.0)
+    clicks_count: Mapped[int] = mapped_column(default=0)
+    impressions_count: Mapped[int] = mapped_column(default=0)
+    
+    date: Mapped[int] = mapped_column(BigInteger())
+
+    campaign: Mapped["Campaign"] = relationship(back_populates="statistics")

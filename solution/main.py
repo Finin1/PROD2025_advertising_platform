@@ -21,7 +21,8 @@ from schemas import (GenderEnum,
                      AdClick,
                      Stats as StatsSchema)
 from database import create_db, create_session  # mb refactor
-from database import Client, Advertiser, MLScore, Campaign, Target, Click
+from database import (Client, Advertiser, MLScore,
+                      Campaign, Target, Click, Statistic)
 
 
 class DataNotFoundException(Exception):  # Rename
@@ -34,6 +35,7 @@ class LimitExceedException(Exception):
         super().__init__(*args)
 
 
+NOW = 2
 app = FastAPI(root_path="/api")
 
 
@@ -252,6 +254,10 @@ async def add_campaign(advertiserId: UUID4,
             response.update(**new_campaign_request.model_dump())
             response_campaign: CampaignSchema = CampaignSchema(**response)
             
+            statistic: Statistic = Statistic(campaign_id=campaign.campaign_id, 
+                                             date=NOW)
+            session.add(statistic)
+
             session.add(target)
             session.commit()
         except Exception as e:
@@ -376,10 +382,22 @@ async def delete_campaign(advertiserId: UUID4,
         target_statement: Select = select(Target).where(Target.campaign_id == campaignId)
         target: Target | None = session.scalars(target_statement).one_or_none()
 
+        statistic_statement: Select = select(Statistic).where(Statistic.campaign_id == campaignId)
+        statistics: list[Statistic] = session.scalars(statistic_statement).all()
+        
+        click_statement: Select = select(Click).where(Click.ad_id == campaignId)
+        clicks: list[Click] = session.scalars(click_statement).all()
+
         if campaign is None:
             raise DataNotFoundException("Campaign")
 
         try:
+            if statistics:
+                for stat in statistics:
+                    session.delete(stat)
+            if clicks:
+                for click in clicks:
+                    session.delete(click)
             session.delete(target)
             session.delete(campaign)
             session.commit()
@@ -421,7 +439,9 @@ async def get_ads(clientId: Annotated[UUID4, Query()]):
                         (age_from := Target.age_from) == null(), age_from <= client.age
                     ),
                     or_((age_to := Target.age_to) == null(), age_to >= client.age),
-                    Campaign.impressions_count < Campaign.impressions_limit
+                    Campaign.start_date <= NOW,
+                    Campaign.end_date >= NOW,
+                    Campaign.total_impressions < Campaign.impressions_limit
                 )
             )
             .order_by(coalesce(MLScore.score, 0).desc())
@@ -433,7 +453,29 @@ async def get_ads(clientId: Annotated[UUID4, Query()]):
 
         request: AdSchema = AdSchema.model_validate(campaign, from_attributes=True)
         
+        stat_statement: Select = (
+            select(Statistic).where(
+                and_(Statistic.campaign_id == campaign.uuid, Statistic.date == NOW)
+            )
+            # .order_by(Statistic.date.desc())
+        )
+        statistic: Statistic | None = session.scalars(stat_statement).first()
+        
+        is_new: bool = False
+        if statistic is None:
+            statistic = Statistic(campaign_id=campaign.uuid, date=NOW,
+                                  spent_impressions=0, impressions_count=0)
+            is_new = True
+
+        statistic.spent_impressions += campaign.cost_per_impression
+        statistic.impressions_count += 1
+        campaign.total_impressions += 1
+
         try:
+            if is_new:
+                session.add(statistic)
+            else:
+                session.merge(statistic)
             campaign.impressions_count += 1
             session.merge(campaign)
             session.commit()
@@ -454,22 +496,45 @@ async def add_click(adId: Annotated[UUID4, Path()],
             clicked: Click | None = session.scalars(statement).one_or_none()
             
             if clicked is None:
+                stat_statement: Select = (
+                    select(Statistic)
+                    .where(and_(Statistic.campaign_id == adId, Statistic.date == NOW))
+                    # .order_by(Statistic.date.desc())
+                )
+                statistic: Statistic | None = session.scalars(stat_statement).first()
+                
                 campaign_statement: Select = select(Campaign).where(Campaign.campaign_id == adId)
                 campaign: Campaign | None = session.scalars(campaign_statement).one_or_none()
-            
+
                 if campaign is None:
                     raise DataNotFoundException("Ad")
                 
-                if campaign.clicks_limit >= campaign.clicks_count + 1:
-                    campaign.clicks_cost += campaign.cost_per_click
-                    campaign.clicks_count += 1
+                is_new: bool = False
+                if statistic is None:
+                    statistic = Statistic(campaign_id=adId, date=NOW,
+                                          spent_clicks=0, clicks_count=0)
+                    is_new = True
+
+                if campaign.clicks_limit >= campaign.total_clicks + 1:
+                    statistic.spent_clicks += campaign.cost_per_click
+                    statistic.clicks_count += 1
+                    campaign.total_clicks += 1
                 else:
                     raise LimitExceedException  # Set http code to raise
                 
                 new_click: Click = Click(ad_id=adId, client_id=client_id)
                 
-                session.add(new_click)
+                # statistic_model: StatsSchema = StatsSchema.model_validate(statistic,
+                #                                                             from_attributes=True)
+                # new_statistic: Statistic = Statistic(**statistic_model.model_dump(exclude={"conversion", "spent_total"}),
+                #                                        campaign_id=adId)
+                if is_new:
+                    session.add(statistic)
+                else:
+                    session.merge(statistic)
+                
                 session.merge(campaign)
+                session.add(new_click)
                 session.commit()
             else:
                 return
@@ -483,15 +548,32 @@ async def add_click(adId: Annotated[UUID4, Path()],
 @app.get("/stats/campaigns/{campaignId}")
 async def get_stats(campaignId: UUID4):
     with create_session() as session:
-        statement: Select = select(Campaign).where(Campaign.campaign_id == campaignId)
-        campaign: Campaign | None = session.scalars(statement).one_or_none()
+        statement: Select = (
+            select(Statistic)
+            .where(Statistic.campaign_id == campaignId)
+            .order_by(Statistic.date.desc())
+        )
+        statistic: Statistic | None = session.scalars(statement).first()
 
-        if campaign is None:
+        if statistic is None:
             raise DataNotFoundException("Campaign")
 
-        stat: StatsSchema = StatsSchema.model_validate(campaign, from_attributes=True)
+        stat: StatsSchema = StatsSchema.model_validate(statistic, from_attributes=True)
     return stat
     
+
+# @app.get("/stats/campaigns/{campaignId}")
+# async def get_stats(campaignId: UUID4):
+#     with create_session() as session:
+#         statement: Select = select(Campaign).where(Campaign.campaign_id == campaignId)
+#         campaign: Campaign | None = session.scalars(statement).one_or_none()
+
+#         if campaign is None:
+#             raise DataNotFoundException("Campaign")
+
+#         stat: StatsSchema = StatsSchema.model_validate(campaign, from_attributes=True)
+#     return stat
+
 
 if __name__ == "__main__":
     create_db()

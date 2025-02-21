@@ -553,26 +553,41 @@ async def get_stats(campaignId: UUID4):
             .where(Statistic.campaign_id == campaignId)
             .order_by(Statistic.date.desc())
         )
-        statistic: Statistic | None = session.scalars(statement).first()
+        statistics: list[Statistic] = session.scalars(statement).all()
 
-        if statistic is None:
+        if len(statistics) == 0:
             raise DataNotFoundException("Campaign")
+        
+        response_stat: StatsSchema = StatsSchema()
 
-        stat: StatsSchema = StatsSchema.model_validate(statistic, from_attributes=True)
-    return stat
+        for statistic in statistics:
+            response_stat.impressions_count += statistic.impressions_count
+            response_stat.clicks_count += statistic.clicks_count
+            response_stat.spent_impressions += statistic.spent_impressions
+            response_stat.spent_clicks += statistic.spent_clicks
+
+    return response_stat
     
 
-# @app.get("/stats/campaigns/{campaignId}")
-# async def get_stats(campaignId: UUID4):
-#     with create_session() as session:
-#         statement: Select = select(Campaign).where(Campaign.campaign_id == campaignId)
-#         campaign: Campaign | None = session.scalars(statement).one_or_none()
+@app.get("/stats/advertisers/{advertiserId}/campaigns")
+async def get_advertisers_campaigns_stat(advertiserId: UUID4):
+    with create_session() as session:
+        campaigns_statement: Select = select(Campaign).where(Campaign.advertiser_id == advertiserId)
+        campaigns: list[Campaign] = session.scalars(campaigns_statement).all()
 
-#         if campaign is None:
-#             raise DataNotFoundException("Campaign")
+        if len(campaigns) == 0:
+            raise DataNotFoundException("Campaign")
+        
+        total_stat: StatsSchema = StatsSchema()
 
-#         stat: StatsSchema = StatsSchema.model_validate(campaign, from_attributes=True)
-#     return stat
+        for campaign in campaigns:
+            statistics = campaign.statistics
+            for statistic in statistics:
+                total_stat.impressions_count += statistic.impressions_count
+                total_stat.clicks_count += statistic.clicks_count
+                total_stat.spent_impressions += statistic.spent_impressions
+                total_stat.spent_clicks += statistic.spent_clicks
+    return total_stat
 
 
 if __name__ == "__main__":

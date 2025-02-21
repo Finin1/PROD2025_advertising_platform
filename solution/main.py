@@ -1,5 +1,7 @@
 import os
+
 from typing import Annotated, Any, Sequence
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 import uvicorn
 
@@ -20,10 +22,13 @@ from schemas import (GenderEnum,
                      Ad as AdSchema,
                      AdClick,
                      Stats as StatsSchema,
-                     DailyStats as DailyStatsSchema)
+                     DailyStats as DailyStatsSchema,
+                     Time as TimeSchema)
 from database import create_db, create_session  # mb refactor
 from database import (Client, Advertiser, MLScore,
                       Campaign, Target, Click, Statistic)
+
+from redis import Redis
 
 
 class DataNotFoundException(Exception):  # Rename
@@ -36,11 +41,31 @@ class LimitExceedException(Exception):
         super().__init__(*args)
 
 
-def get_current_day() -> int:
-    return 0
+REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
+REDIS_PORT = os.getenv("REDIS_PORT", "6380")
+r_con = Redis(host=REDIS_HOST, port=REDIS_PORT, db=0, decode_responses=True)
+
+
+def get_current_day():
+    time = r_con.get("time")
+    if time is not None:
+        return time
+    else:
+        return 0
+
 
 NOW = get_current_day()
+
 app = FastAPI(root_path="/api")
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(request: Request,
+                                               exp: RequestValidationError):
+    return JSONResponse(
+        status_code=400,
+        content={"status": "Wrong request data"}
+    )
 
 
 @app.exception_handler(DataNotFoundException)
@@ -54,7 +79,7 @@ async def data_not_found_exception_handler(request: Request,
 
 @app.exception_handler(LimitExceedException)
 async def limit_exceed_exception_handler(request: Request,
-                                         exp: DataNotFoundException):
+                                         exp: LimitExceedException):
     return JSONResponse(
         status_code=429,
         content={"status": "Click limit exceed"}
@@ -126,7 +151,6 @@ async def get_client_by_id(clientId: UUID4) -> ClientSchema:
             client_id=uuid, login=login, age=age, location=location, gender=gender
         )
     return response
-
 
 
 # Advertisers
@@ -244,6 +268,9 @@ async def add_campaign(advertiserId: UUID4,
             new_target: dict[str, Any] = new_campaign_request.model_dump(include={"targeting"})["targeting"]
             new_campaign["advertiser_id"] = str(advertiserId)
 
+            if new_campaign["start_date"] > new_campaign["end_date"]:
+                raise RequestValidationError(errors=[""])
+            
             campaign: Campaign = Campaign(**new_campaign)
             
             session.add(campaign)
@@ -251,6 +278,8 @@ async def add_campaign(advertiserId: UUID4,
             
             new_target["campaign_id"] = campaign.campaign_id
             target: Target = Target(**new_target)
+            if target.age_from is not None and target.age_to is not None and target.age_from > target.age_to:
+                raise RequestValidationError(errors=[""])
             
             response: dict[str, Any] = {}
             response["campaign_id"] = campaign.campaign_id
@@ -258,7 +287,7 @@ async def add_campaign(advertiserId: UUID4,
             response.update(**new_campaign_request.model_dump())
             response_campaign: CampaignSchema = CampaignSchema(**response)
             
-            statistic: Statistic = Statistic(campaign_id=campaign.campaign_id, 
+            statistic: Statistic = Statistic(campaign_id=campaign.campaign_id,
                                              date=NOW)
             session.add(statistic)
 
@@ -637,6 +666,18 @@ async def get_advertisers_daily_campaigns_stat(advertiserId: UUID4):
                 daily_stat.spent_impressions += statistic.spent_impressions
                 daily_stat.spent_clicks += statistic.spent_clicks
     return sorted(stat_by_day.values(), key=lambda stat: stat.date)
+
+
+# Time
+@app.post("/time/advance")
+async def edit_time(time_request: TimeSchema):
+    current_date: int = time_request.current_date
+    
+    global NOW
+    NOW = current_date
+    r_con.set("time", current_date)
+
+    return time_request
 
 
 if __name__ == "__main__":

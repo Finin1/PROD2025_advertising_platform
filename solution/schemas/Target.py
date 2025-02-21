@@ -12,6 +12,6 @@ class TargetGenderEnum(str, Enum):
 
 class Target(BaseModel):
     gender: TargetGenderEnum | None = None
-    age_from: Annotated[int, Body()] | None = None  # Set limits
-    age_to: Annotated[int, Body()] | None = None  # Set limits
+    age_from: Annotated[int, Body(ge=0, le=120)] | None = None  # Set limits
+    age_to: Annotated[int, Body(ge=0, le=120)] | None = None  # Set limits
     location: Annotated[str, Body()] | None = None  # Set mx_ln

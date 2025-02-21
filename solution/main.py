@@ -19,7 +19,8 @@ from schemas import (GenderEnum,
                      Target as TargetSchema,
                      Ad as AdSchema,
                      AdClick,
-                     Stats as StatsSchema)
+                     Stats as StatsSchema,
+                     DailyStats as DailyStatsSchema)
 from database import create_db, create_session  # mb refactor
 from database import (Client, Advertiser, MLScore,
                       Campaign, Target, Click, Statistic)
@@ -35,7 +36,10 @@ class LimitExceedException(Exception):
         super().__init__(*args)
 
 
-NOW = 2
+def get_current_day() -> int:
+    return 0
+
+NOW = get_current_day()
 app = FastAPI(root_path="/api")
 
 
@@ -546,7 +550,7 @@ async def add_click(adId: Annotated[UUID4, Path()],
 
 # Statistics
 @app.get("/stats/campaigns/{campaignId}")
-async def get_stats(campaignId: UUID4):
+async def get_stat(campaignId: UUID4):
     with create_session() as session:
         statement: Select = (
             select(Statistic)
@@ -588,6 +592,26 @@ async def get_advertisers_campaigns_stat(advertiserId: UUID4):
                 total_stat.spent_impressions += statistic.spent_impressions
                 total_stat.spent_clicks += statistic.spent_clicks
     return total_stat
+
+
+@app.get("/stats/campaigns/{campaignId}/daily")
+async def get_daily_stat(campaignId: UUID4):
+    with create_session() as session:
+        statement: Select = (
+            select(Statistic)
+            .where(Statistic.campaign_id == campaignId)
+            .order_by(Statistic.date)
+        )
+        statistics: list[Statistic] = session.scalars(statement).all()
+
+        if len(statistics) == 0:
+            raise DataNotFoundException("Campaign")
+        
+        response_stat_list: list[DailyStatsSchema] = [
+            DailyStatsSchema.model_validate(stat, from_attributes=True)
+            for stat in statistics
+        ]
+    return response_stat_list
 
 
 if __name__ == "__main__":
